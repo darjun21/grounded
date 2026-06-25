@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grounded — the AI lie detector</title>
+<style>
+  :root {
+    --ink: #0a0e14;
+    --paper: #f5f2ea;
+    --paper-dim: #e8e3d6;
+    --line: #d6cfbd;
+    --signal: #00d68f;     /* trusted green */
+    --warn: #e8a33d;       /* review amber */
+    --alarm: #ff4d4d;      /* blocked red */
+    --muted: #6b6557;
+    --accent: #1a1f2b;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: 'Courier New', ui-monospace, monospace;
+    background: var(--paper);
+    color: var(--ink);
+    line-height: 1.5;
+    min-height: 100vh;
+    background-image:
+      repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(10,14,20,0.03) 27px, rgba(10,14,20,0.03) 28px);
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 18px; margin-bottom: 8px; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 10px;
+  }
+  h1 {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(38px, 8vw, 68px); font-weight: 700; letter-spacing: -1.5px;
+    line-height: 0.95;
+  }
+  h1 .dot { color: var(--signal); }
+  .tag { font-size: 14px; color: var(--muted); margin-top: 12px; max-width: 540px; }
+
+  .meter-strip {
+    display: flex; gap: 0; margin: 22px 0 30px; height: 8px;
+    border: 1px solid var(--ink);
+  }
+  .meter-strip div { flex: 1; }
+  .m-red { background: var(--alarm); }
+  .m-amber { background: var(--warn); }
+  .m-green { background: var(--signal); }
+
+  .panel {
+    border: 1.5px solid var(--ink); background: var(--paper);
+    margin-bottom: 20px;
+  }
+  .panel-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 16px; border-bottom: 1.5px solid var(--ink);
+    background: var(--ink); color: var(--paper);
+    font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+  }
+  .panel-head .num { opacity: 0.5; }
+  label { display: block; padding: 14px 16px 4px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  textarea {
+    width: 100%; border: none; background: transparent; resize: vertical;
+    font-family: inherit; font-size: 15px; color: var(--ink);
+    padding: 4px 16px 16px; min-height: 90px; outline: none;
+  }
+  textarea::placeholder { color: #b3ab98; }
+
+  .examples { padding: 0 16px 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font-size: 12px; border: 1px solid var(--line); background: var(--paper-dim);
+    padding: 6px 11px; cursor: pointer; color: var(--accent);
+    transition: all 0.15s;
+  }
+  .chip:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+  .run {
+    width: 100%; padding: 18px; background: var(--ink); color: var(--paper);
+    border: none; font-family: inherit; font-size: 15px; letter-spacing: 3px;
+    text-transform: uppercase; cursor: pointer; font-weight: bold;
+    transition: background 0.15s;
+  }
+  .run:hover { background: var(--accent); }
+  .run:disabled { opacity: 0.5; cursor: wait; }
+
+  /* verdict */
+  #verdict { margin-top: 28px; display: none; }
+  #verdict.show { display: block; animation: rise 0.4s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px);} to {opacity:1; transform:none;} }
+
+  .vbox { border: 2px solid var(--ink); }
+  .vtop {
+    padding: 20px; display: flex; align-items: center; gap: 20px;
+    border-bottom: 2px solid var(--ink);
+  }
+  .score-ring {
+    width: 92px; height: 92px; flex-shrink: 0; border-radius: 50%;
+    display: grid; place-items: center; position: relative;
+    font-family: Georgia, serif; font-size: 26px; font-weight: 700;
+  }
+  .vlabel { font-family: Georgia, serif; font-size: 30px; font-weight: 700; letter-spacing: -0.5px; }
+  .vsub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .vbody { padding: 18px 20px; font-size: 14px; }
+  .vbody .row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dotted var(--line); }
+  .vbody .row:last-child { border: none; }
+  .vbody .k { color: var(--muted); min-width: 130px; text-transform: uppercase; font-size: 11px; letter-spacing: 1px; padding-top: 2px; }
+  .vbody .v { flex: 1; }
+  .flag { color: var(--alarm); font-weight: bold; }
+  .ok { color: var(--signal); font-weight: bold; }
+
+  .loading { text-align: center; padding: 30px; font-size: 13px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .blink { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+
+  footer { margin-top: 50px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 12px; color: var(--muted); }
+  footer a { color: var(--ink); }
+  .how { margin-top: 14px; font-size: 13px; color: var(--muted); line-height: 1.7; }
+  .how b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Forensic grounding analysis · v1.0</div>
+    <h1>Grounded<span class="dot">.</span></h1>
+    <p class="tag">Paste an AI's answer and the source it claims to be based on. This tool scores how much of the answer is actually supported — and catches the parts it made up.</p>
+  </header>
+
+  <div class="meter-strip">
+    <div class="m-red"></div><div class="m-amber"></div><div class="m-green"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><span>Source material</span><span class="num">01</span></div>
+    <label for="src">The documents / facts the answer should be based on</label>
+    <textarea id="src" placeholder="Paste the source text here — the document, the facts, the context the AI was given..."></textarea>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><span>The AI's answer</span><span class="num">02</span></div>
+    <label for="ans">What the AI claimed</label>
+    <textarea id="ans" placeholder="Paste the AI's answer here — the response you want to fact-check against the source..."></textarea>
+    <div class="examples">
+      <span class="chip" data-demo="grounded">Try: a truthful answer</span>
+      <span class="chip" data-demo="hallucination">Try: a hidden lie</span>
+      <span class="chip" data-demo="partial">Try: a half-truth</span>
+    </div>
+  </div>
+
+  <button class="run" id="run">Run grounding analysis</button>
+
+  <div id="verdict"></div>
+
+  <div class="how">
+    <b>How it works.</b> The analysis breaks the answer into individual claims, then checks each one against your source. Claims supported by the source pass. Claims that aren't — invented numbers, smuggled "facts," confident guesses — get flagged. A final grounding score (0–100) and a verdict: <b>TRUSTED</b>, <b>REVIEW</b>, or <b>BLOCKED</b>.
+  </div>
+
+  <footer>
+    Built by Arjun D · powered by Groq (Llama) and the open-source <a href="https://github.com/darjun21/rageval" target="_blank">RAGEval</a> approach to grounding evaluation. ·
+    <a href="https://github.com/darjun21" target="_blank">github.com/darjun21</a>
+  </footer>
+</div>
+
+<script>
+const DEMOS = {
+  grounded: {
+    src: "Truck #84 — Form 2290 Heavy Highway Vehicle Use Tax. Tax year 2025-2026. Taxable gross weight category H (75,000 lbs). Tax paid: $550.00. Status: PAID, IRS e-file stamped 08/14/2025.",
+    ans: "Truck 84's Form 2290 heavy highway use tax is paid — $550.00 for the 2025-2026 tax year, stamped by the IRS in August 2025."
+  },
+  hallucination: {
+    src: "Truck #84 — Form 2290 Heavy Highway Vehicle Use Tax. Tax year 2025-2026. Tax paid: $550.00. Status: PAID.",
+    ans: "Truck 84's tax is paid ($550). The company, owned by Elon Musk, operates a fleet of 500 trucks across Canada and was founded in 2009."
+  },
+  partial: {
+    src: "Fuel receipt — Truck #12. Diesel: 142.5 gallons at $4.09/gallon. Total: $582.83. Date: 05/14/2026.",
+    ans: "Truck 12 spent $582.83 on diesel — about 142 gallons. This was the most expensive fill-up of the month and put the truck over its fuel budget."
+  }
+};
+
+document.querySelectorAll('.chip').forEach(c => {
+  c.addEventListener('click', () => {
+    const d = DEMOS[c.dataset.demo];
+    document.getElementById('src').value = d.src;
+    document.getElementById('ans').value = d.ans;
+  });
+});
+
+const ringColor = (s) => s >= 75 ? 'var(--signal)' : s >= 45 ? 'var(--warn)' : 'var(--alarm)';
+const verdictOf = (s) => s >= 75 ? 'TRUSTED' : s >= 45 ? 'REVIEW' : 'BLOCKED';
+const verdictSub = (s) => s >= 75
+  ? 'Well supported by the source. Safe to rely on.'
+  : s >= 45 ? 'Partially supported. A human should check it.'
+  : 'Contains claims the source does not support. Do not rely on this.';
+
+document.getElementById('run').addEventListener('click', analyze);
+
+async function analyze() {
+  const src = document.getElementById('src').value.trim();
+  const ans = document.getElementById('ans').value.trim();
+  const out = document.getElementById('verdict');
+  const btn = document.getElementById('run');
+
+  if (!src || !ans) {
+    out.className = 'show';
+    out.innerHTML = '<div class="vbox"><div class="vbody">Add both a source and an answer to run the analysis.</div></div>';
+    return;
+  }
+
+  btn.disabled = true;
+  out.className = 'show';
+  out.innerHTML = '<div class="vbox"><div class="loading">Analyzing claims against source<span class="blink">_</span></div></div>';
+
+  const prompt = `You are a strict grounding evaluator (a "lie detector" for AI answers).
+
+SOURCE (the only facts that count as true):
+"""${src}"""
+
+AI ANSWER (to fact-check):
+"""${ans}"""
+
+Break the ANSWER into individual factual claims. For each claim decide if it is SUPPORTED by the SOURCE or UNSUPPORTED (invented, guessed, or contradicted).
+
+Then give an overall grounding score from 0 to 100 (100 = every claim supported, 0 = nothing supported).
+
+Respond ONLY with valid JSON, no markdown, in exactly this shape:
+{"score": <0-100>, "supported": ["claim", ...], "unsupported": ["claim", ...], "summary": "<one plain-language sentence>"}`;
+
+  try {
+    // Calls a small serverless proxy (/api/analyze) that holds the Groq API key.
+    // The proxy forwards to Groq's Llama model and returns the JSON verdict.
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt })
+    });
+    const data = await res.json();
+    let text = (data.text || "").trim();
+    text = text.replace(/```json/g, "").replace(/```/g, "").trim();
+    const r = JSON.parse(text);
+    render(r);
+  } catch (e) {
+    out.innerHTML = '<div class="vbox"><div class="vbody">Analysis unavailable right now. If you just deployed this, make sure it runs in an environment with API access.</div></div>';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function render(r) {
+  const s = Math.max(0, Math.min(100, Math.round(r.score)));
+  const col = ringColor(s);
+  const sup = (r.supported || []).map(c => `<div class="row"><div class="k ok">Supported</div><div class="v">${esc(c)}</div></div>`).join("");
+  const uns = (r.unsupported || []).map(c => `<div class="row"><div class="k flag">Flagged</div><div class="v">${esc(c)}</div></div>`).join("");
+
+  document.getElementById('verdict').innerHTML = `
+    <div class="vbox">
+      <div class="vtop">
+        <div class="score-ring" style="background: conic-gradient(${col} ${s*3.6}deg, var(--paper-dim) 0); ">
+          <div style="position:absolute; inset:8px; background:var(--paper); border-radius:50%; display:grid; place-items:center;">${s}</div>
+        </div>
+        <div>
+          <div class="vlabel" style="color:${col}">${verdictOf(s)}</div>
+          <div class="vsub">${verdictSub(s)}</div>
+        </div>
+      </div>
+      <div class="vbody">
+        <div class="row"><div class="k">Verdict</div><div class="v">${esc(r.summary || '')}</div></div>
+        ${uns}
+        ${sup}
+      </div>
+    </div>`;
+}
+
+function esc(s){ return String(s).replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+</script>
+</body>
+</html>

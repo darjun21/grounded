@@ -1,0 +1,11 @@
+# Netlify config for the AI Lie Detector
+
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+# Map the clean /api/analyze path to the serverless function
+[[redirects]]
+  from = "/api/analyze"
+  to = "/.netlify/functions/analyze"
+  status = 200
